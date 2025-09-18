@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>今何時？時計クイズ</title>
+  <style>
+    :root{--bg:#f6f8fb;--card:#ffffff;--accent:#4b7bec;--ok:#2ecc71;--ng:#ff6b6b}
+    html,body{height:100%;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Hiragino Kaku Gothic ProN','Meiryo',sans-serif;background:var(--bg);color:#222}
+    .app{max-width:760px;margin:24px auto;padding:18px}
+    .header{display:flex;gap:12px;align-items:center;justify-content:space-between}
+    .title{font-size:1.2rem;font-weight:700}
+    .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 18px rgba(20,30,50,0.06)}
+    .layout{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
+    @media(max-width:720px){.layout{grid-template-columns:1fr}}
+    .clock-wrap{display:flex;flex-direction:column;align-items:center;gap:12px}
+    canvas{background:linear-gradient(#fff,#f8fbff);border-radius:50%;touch-action:none}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+    button{padding:10px 12px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+    button.secondary{background:#6c757d}
+    .choices{display:flex;flex-direction:column;gap:10px}
+    .choice-btn{padding:12px;border-radius:10px;border:2px solid rgba(0,0,0,0.06);background:#fff;font-weight:700;cursor:pointer;color:#111;text-align:center}
+    .choice-btn.correct{border-color:var(--ok);background:rgba(46,204,113,0.12)}
+    .choice-btn.wrong{border-color:var(--ng);background:rgba(255,107,107,0.12)}
+    .footer{margin-top:12px;display:flex;justify-content:space-between;align-items:center}
+    .score{font-weight:700}
+    .hint{font-size:0.95rem;color:#666}
+    .progress{font-weight:700}
+    .overlay{position:fixed;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.35);}
+    .result-card{background:var(--card);padding:20px;border-radius:12px;box-shadow:0 8px 24px rgba(10,20,30,0.2);max-width:90%;text-align:center}
+    .title-screen{position:fixed;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#7fb3ff 0%, #dfefff 100%);}
+    .title-box{background:#fff;padding:24px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,0.18);text-align:center;max-width:92%}
+    .title-box h1{margin:0 0 8px;font-size:1.4rem}
+    .small{font-size:0.9rem;color:#666}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="title">今何時？ — 時計クイズ</div>
+      <div class="score card" id="scoreCard">正解: <span id="correct">0</span> / 回答: <span id="total">0</span></div>
+    </div>
+
+    <div class="layout">
+      <div class="card clock-wrap">
+        <canvas id="clock" width="360" height="360" aria-label="アナログ時計"></canvas>
+        <div class="controls">
+          <button id="nextBtn">次の問題</button>
+          <button id="showBtn" class="secondary">答えを見る</button>
+          <button id="levelBtn" class="secondary">レベル: 時だけ</button>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
+          <div class="hint" id="hint">ヒント：正しい時刻のボタンをタップしてね</div>
+          <div style="flex:1"></div>
+          <div class="progress" id="progress">問題 1 / 10</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px">選択肢</div>
+        <div class="choices" id="choices"></div>
+        <div style="margin-top:12px">操作: タブレットやマウスで選択。正解なら緑、不正解なら赤で表示されるよ。</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div>作り: シンプルな学習用デモ</div>
+      <div class="small">ヒント: レベルボタンで難易度を切替（『時だけ』『時半含む』『5分刻み』『1分刻み』）</div>
+    </div>
+  </div>
+
+  <div id="resultOverlay" style="display:none" class="overlay">
+    <div class="result-card">
+      <h2 id="resultTitle">おつかれさま！</h2>
+      <p id="resultText">10問中 〇問 正解</p>
+      <p id="timeText">所要時間: 0.0 秒</p>
+      <div style="margin-top:12px">
+        <button id="restartBtn">もう一度遊ぶ</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="titleScreen" class="title-screen">
+    <div class="title-box">
+      <h1>今何時？ 時計クイズ</h1>
+      <p class="small">アナログ時計を見て正しい時刻を選ぼう。<br>レベルは後で変更できます。</p>
+      <div style="margin-top:14px">
+        <button id="startBtn" style="font-size:1rem;padding:12px 18px;border-radius:10px">スタート</button>
+      </div>
+      <p class="small" style="margin-top:8px">開始するとタイマーが動き、10問終了で時間と正答数を表示します。</p>
+    </div>
+  </div>
+
+<script>
+(function(){
+  // --- 要素 ---
+  const canvas = document.getElementById('clock');
+  const ctx = canvas.getContext('2d');
+  const choicesEl = document.getElementById('choices');
+  const nextBtn = document.getElementById('nextBtn');
+  const showBtn = document.getElementById('showBtn');
+  const levelBtn = document.getElementById('levelBtn');
+  const correctSpan = document.getElementById('correct');
+  const totalSpan = document.getElementById('total');
+  const hint = document.getElementById('hint');
+  const progress = document.getElementById('progress');
+  const resultOverlay = document.getElementById('resultOverlay');
+  const resultText = document.getElementById('resultText');
+  const timeText = document.getElementById('timeText');
+  const restartBtn = document.getElementById('restartBtn');
+  const titleScreen = document.getElementById('titleScreen');
+  const startBtn = document.getElementById('startBtn');
+
+  let score = 0, total = 0;
+  let current = null; // {h,m}
+  let level = 0; // 0: 時だけ, 1: 時半含む, 2: 5分刻み, 3: 1分刻み
+  const levelLabels = ['時だけ','時半含む','5分刻み','1分刻み'];
+  const maxQuestions = 10;
+  let questionIndex = 0;
+  let answered = false;
+  let startTime = null;
+
+  // --- 描画 ---
+  function drawClock(hours, minutes){
+    const w = canvas.width, h = canvas.height;
+    const cx = w/2, cy = h/2, r = Math.min(w,h)/2 - 8;
+    ctx.clearRect(0,0,w,h);
+    ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fillStyle='#fff'; ctx.fill();
+    ctx.lineWidth = 6; ctx.strokeStyle = '#dfe9f5'; ctx.stroke();
+    for(let i=0;i<60;i++){
+      const ang = i * Math.PI/30;
+      const isHour = i%5===0;
+      const len = isHour?14:6;
+      const sx = cx + Math.cos(ang) * (r - 12);
+      const sy = cy + Math.sin(ang) * (r - 12);
+      const ex = cx + Math.cos(ang) * (r - 12 - len);
+      const ey = cy + Math.sin(ang) * (r - 12 - len);
+      ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(ex,ey);
+      ctx.lineWidth = isHour?3:1.5; ctx.strokeStyle = '#9fb3d6'; ctx.stroke();
+    }
+    ctx.fillStyle = '#2b3a67'; ctx.font = '20px bold system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    for(let n=1;n<=12;n++){
+      const ang = (n * Math.PI/6) - Math.PI/2;
+      const x = cx + Math.cos(ang) * (r - 40);
+      const y = cy + Math.sin(ang) * (r - 40);
+      ctx.fillText(String(n), x, y);
+    }
+    const minuteAngle = (minutes/60) * Math.PI*2 - Math.PI/2;
+    const hourAngle = ((hours%12) + minutes/60) / 12 * Math.PI*2 - Math.PI/2;
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx + Math.cos(minuteAngle)*(r-70), cy + Math.sin(minuteAngle)*(r-70));
+    ctx.lineWidth = 6; ctx.lineCap='round'; ctx.strokeStyle='#2b6fd6'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx + Math.cos(hourAngle)*(r-110), cy + Math.sin(hourAngle)*(r-110));
+    ctx.lineWidth = 10; ctx.lineCap='round'; ctx.strokeStyle='#1f355b'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx,cy,8,0,Math.PI*2); ctx.fillStyle='#333'; ctx.fill();
+  }
+
+  // --- ユーティリティ ---
+  function randInt(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+  function mod(n,m){ return ((n % m) + m) % m; }
+  function formatTime(t){ if(t.m===0) return `${t.h}時`; return `${t.h}時${String(t.m).padStart(2,'0')}分`; }
+
+  // --- 問題作成（要望に合わせた選択肢） ---
+  function randomTimeForLevel(l){
+    const h = randInt(1,12);
+    if(l===0) return {h,m:0};
+    if(l===1) return {h,m: Math.random()<0.5?0:30};
+    if(l===2) return {h,m: randInt(0,11)*5};
+    return {h,m: randInt(0,59)};
+  }
+
+  function generateChoicesForLevel(correct){
+    if(level===0) return generateHourChoices(correct);
+    if(level===1) return generateHalfHourChoices(correct);
+    if(level===2) return generateMinuteConfusingChoices(correct,5);
+    return generateMinuteConfusingChoices(correct,1);
+  }
+
+  // レベル0: 時だけ（選択肢は「〇時」のみ）
+  function generateHourChoices(correct){
+    const set = new Set();
+    set.add(`${correct.h}時`);
+    while(set.size<4){ set.add(`${randInt(1,12)}時`); }
+    return shuffle(Array.from(set));
+  }
+
+  // レベル1: 時半含む（必ず0分と30分を混ぜ、前後で間違えやすいものを出す）
+  function generateHalfHourChoices(correct){
+    // create two :00 and two :30 options, include correct
+    const opts = [];
+    const h = correct.h; const m = correct.m;
+    // decide template
+    // include correct
+    opts.push({h:m===30? h: h, m:m});
+    // same hour other half
+    opts.push({h: h, m: m===30? 0:30});
+    // previous hour same minute type (if m==0 -> prev hour 0; if m==30 -> prev hour 30)
+    const prev = mod(h-1,12) || 12;
+    opts.push({h: prev, m: m});
+    // next hour opposite half to create trap
+    const next = mod(h+1,12) || 12;
+    opts.push({h: next, m: m===30?0:30});
+    // format and shuffle, ensure unique
+    const labels = Array.from(new Set(opts.map(formatTime))).slice(0,4);
+    while(labels.length<4){ const extraH=randInt(1,12); const extraM=Math.random()<0.5?0:30; labels.push(formatTime({h:extraH,m:extraM})); }
+    return shuffle(labels);
+  }
+
+  // レベル2/3: 分単位のミスを誘う選択肢を作る
+  function generateMinuteConfusingChoices(correct, step){
+    // step 5 or 1
+    const h = correct.h; const m = correct.m;
+    const labels = new Set();
+    labels.add(formatTime(correct));
+    // next hour same minutes
+    const nextH = mod(h+1,12) || 12; labels.add(formatTime({h:nextH,m}));
+    // same hour, minutes rounded or shifted
+    if(step===5){
+      // generate variations like m rounded to nearest 5, ±20 minutes etc
+      const a = mod(m - (m%5) - 20, 60);
+      const b = mod(m - (m%5) + 5, 60);
+      labels.add(formatTime({h:m>=0?h: h, m: (b)}));
+      labels.add(formatTime({h:m>=0?h: h, m: (mod(m - 20,60))}));
+    } else {
+      // 1分刻み: small +/- variations and hour+minute flips
+      labels.add(formatTime({h, m: mod(m+3,60)}));
+      labels.add(formatTime({h: mod(h+1,12)||12, m: mod(m-3,60)}));
+    }
+    // ensure 4 options: if duplicates, fill with nearby values
+    const arr = Array.from(labels);
+    while(arr.length<4){
+      const extraM = step===5? randInt(0,11)*5 : randInt(0,59);
+      arr.push(formatTime({h: randInt(1,12), m: extraM}));
+    }
+    return shuffle(arr.slice(0,4));
+  }
+
+  function shuffle(arr){ for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]} return arr }
+
+  // --- ゲーム進行 ---
+  function startGame(){
+    score = 0; total = 0; questionIndex = 0; answered = false;
+    correctSpan.textContent = score; totalSpan.textContent = total;
+    startTime = Date.now();
+    titleScreen.style.display = 'none';
+    loadNext();
+  }
+
+  function loadNext(){
+    if(questionIndex >= maxQuestions){ showResult(); return; }
+    current = randomTimeForLevel(level);
+    drawClock(current.h, current.m);
+    hint.textContent = 'ヒント：短い針（短針）がどの数字に近いか見てみよう';
+    const opts = generateChoicesForLevel(current);
+    choicesEl.innerHTML = '';
+    opts.forEach(opt=>{
+      const b = document.createElement('button'); b.className='choice-btn'; b.textContent = opt; b.disabled = false;
+      b.addEventListener('click', ()=>onSelect(b,opt));
+      choicesEl.appendChild(b);
+    });
+    questionIndex++; progress.textContent = `問題 ${questionIndex} / ${maxQuestions}`; answered = false;
+  }
+
+  function onSelect(btn,optText){
+    if(answered) return;
+    answered = true;
+    const correctText = formatTime(current);
+    total++; totalSpan.textContent = total;
+    Array.from(choicesEl.children).forEach(b=>b.disabled=true);
+    if(optText === correctText){ score++; correctSpan.textContent = score; btn.classList.add('correct'); hint.textContent='せいかい！よくできたね👍'; }
+    else { btn.classList.add('wrong'); hint.textContent = `ちがうよ。正解は【${correctText}】だよ`; Array.from(choicesEl.children).forEach(b=>{ if(b.textContent===correctText) b.classList.add('correct'); }); }
+    setTimeout(()=> loadNext(), 900);
+  }
+
+  function showResult(){
+    const elapsed = (Date.now() - startTime)/1000;
+    resultText.textContent = `${maxQuestions}問中 ${score}問 正解`;
+    timeText.textContent = `所要時間: ${elapsed.toFixed(1)} 秒`;
+    resultOverlay.style.display = 'flex';
+  }
+
+  // --- イベント ---
+  nextBtn.addEventListener('click', ()=>{ if(!answered){ /* skip without counting as answer */ } loadNext(); });
+  showBtn.addEventListener('click', ()=>{
+    if(!current) return;
+    const correctText = formatTime(current);
+    hint.textContent = `答え：${correctText}`;
+    Array.from(choicesEl.children).forEach(b=>{ if(b.textContent===correctText) b.classList.add('correct'); b.disabled=true; });
+    answered = true; total++; totalSpan.textContent = total; setTimeout(()=> loadNext(),900);
+  });
+  levelBtn.addEventListener('click', ()=>{ level = (level+1)%levelLabels.length; levelBtn.textContent = `レベル: ${levelLabels[level]}`; startGame(); });
+  restartBtn.addEventListener('click', ()=>{ resultOverlay.style.display='none'; titleScreen.style.display='flex'; });
+  startBtn.addEventListener('click', ()=> startGame());
+
+  // --- タッチで針を回す（学習用） ---
+  let dragging=false; let startAngle=0;
+  canvas.addEventListener('pointerdown', (e)=>{ dragging=true; canvas.setPointerCapture(e.pointerId); startAngle = getPointerAngle(e); });
+  canvas.addEventListener('pointerup', (e)=>{ dragging=false; try{canvas.releasePointerCapture(e.pointerId);}catch(e){} });
+  canvas.addEventListener('pointercancel', ()=>{ dragging=false });
+  canvas.addEventListener('pointermove', (e)=>{
+    if(!dragging) return; const ang = getPointerAngle(e); const delta = ang - startAngle; startAngle = ang; const minutesChange = Math.round((delta / (Math.PI*2)) * 60);
+    if(!current) current={h:12,m:0}; let totalM = current.h*60 + current.m + minutesChange; totalM = ((totalM%(12*60)) + (12*60)) % (12*60); const h = Math.floor(totalM/60) % 12; const m = totalM%60; current.h = h===0?12:h; current.m = m; drawClock(current.h, current.m); hint.textContent = `針を動かして ${formatTime(current)} を作れるよ`; });
+  function getPointerAngle(e){ const rect = canvas.getBoundingClientRect(); const x = e.clientX - rect.left - rect.width/2; const y = e.clientY - rect.top - rect.height/2; return Math.atan2(y,x); }
+
+  // 初期表示
+  drawClock(12,0);
+  levelBtn.textContent = `レベル: ${levelLabels[level]}`;
+
+})();
+</script>
+</body>
+</html>
